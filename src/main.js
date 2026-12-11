@@ -87,7 +87,10 @@ async function loadMapData() {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ data: buildQuery() }),
       });
-      if (res.ok) return await res.json();
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.elements)) return data;
+      }
     } catch {
       /* try next server */
     }

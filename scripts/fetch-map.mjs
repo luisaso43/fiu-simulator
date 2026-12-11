@@ -17,6 +17,9 @@ for (const url of OVERPASS_URLS) {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    if (!Array.isArray(data.elements)) {
+      throw new Error(data.error || data.remark || 'server sent no map data');
+    }
     await mkdir('public', { recursive: true });
     await writeFile('public/fiu-map.json', JSON.stringify(data));
     const count = (tag) => data.elements.filter((e) => e.tags && e.tags[tag]).length;

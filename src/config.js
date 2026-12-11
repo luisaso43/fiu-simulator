@@ -10,9 +10,11 @@ export const BBOX = {
   east: -80.366,
 };
 
-// Public Overpass API servers (free OpenStreetMap data). The second is a backup.
+// Public Overpass API servers (free OpenStreetMap data). Tried in order; the rest are backups.
 export const OVERPASS_URLS = [
   'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
 ];
 
