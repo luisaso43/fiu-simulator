@@ -26,6 +26,9 @@ export function buildQuery() {
   way["highway"](${b});
   way["natural"="water"](${b});
   way["leisure"~"pitch|stadium|park|track"](${b});
+  node["name"]["amenity"~"cafe|restaurant|fast_food|food_court|ice_cream"](${b});
+  node["name"]["shop"](${b});
+  node["name"]["tourism"~"artwork|gallery"](${b});
 );
 out geom tags;`;
 }

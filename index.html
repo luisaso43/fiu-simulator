@@ -14,10 +14,123 @@
       <p id="status">Loading campus…</p>
     </div>
 
-    <div id="hud">
-      <strong>Controls</strong><br />
-      Drag: rotate · Right-drag: pan · Scroll: zoom<br />
-      WASD / arrows: move · Shift: move faster
+    <div id="menu" class="hidden">
+      <div class="menu-left">
+        <p class="coords"><span class="dot"></span>25.7565° N · 80.3755° W · Miami, Florida</p>
+        <h1 class="title"><span class="t-fiu">FIU</span><span class="t-sim">SIMULATOR</span></h1>
+        <p class="welcome">Welcome to Florida International University</p>
+        <p class="byline"><span class="rule"></span>created by @luisaso43</p>
+
+        <div class="panel">
+          <div class="pager" id="pager"><i class="on"></i><i></i><i></i></div>
+
+          <nav class="view" data-view="main">
+            <button class="item" id="btn-resume" hidden><b>▶</b>Resume<span class="aside">Esc</span></button>
+            <button class="item" data-go="single"><b>01</b>Single Player</button>
+            <button class="item" disabled><b>02</b>Multiplayer<em>Coming soon</em></button>
+            <button class="item" data-go="customize"><b>03</b>Customize<span class="aside" id="current-char">Pitbull</span></button>
+            <div class="row">
+              <button class="item" data-go="how"><b>04</b>How to Play</button>
+              <button class="item" data-go="controls"><b>05</b>Controls</button>
+            </div>
+            <button class="item" data-go="credits"><b>06</b>Credits</button>
+          </nav>
+
+          <nav class="view" data-view="single" hidden>
+            <p class="view-title">Single Player</p>
+            <button class="item" id="btn-play"><b>A</b>Explore Campus<span class="aside">free roam</span></button>
+            <button class="item" id="btn-class"><b>B</b>Start a Mission<span class="aside">beat the clock</span></button>
+            <button class="item back" data-go="main"><b>←</b>Back</button>
+          </nav>
+
+          <div class="view" data-view="customize" hidden>
+            <p class="view-title">Customize your character</p>
+            <div class="customize">
+              <canvas id="preview"></canvas>
+              <div class="char-list" id="char-list"></div>
+            </div>
+            <button class="item back" data-go="main"><b>←</b>Back</button>
+          </div>
+
+          <div class="view" data-view="how" hidden>
+            <p class="view-title">How to Play</p>
+            <div class="text">
+              <p><strong>Explore Campus:</strong> walk anywhere on the Modesto A. Maidique Campus. Building names pop up as you walk past them, and the top of the screen shows where you are.</p>
+              <p><strong>Start a Mission:</strong> real FIU errands, like a cafecito at Cafe Bustelo or a workout at the Rec Center. Follow the gold line on the minimap and the gold beam, and get there before the timer runs out.</p>
+              <p>Running uses stamina, the gold bar under the map. Run it empty and you'll have to walk until you catch your breath.</p>
+            </div>
+            <button class="item back" data-go="main"><b>←</b>Back</button>
+          </div>
+
+          <div class="view" data-view="controls" hidden>
+            <p class="view-title">Controls</p>
+            <div class="text keys">
+              <div><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Walk (or arrow keys)</div>
+              <div><span><kbd>Shift</kbd></span>Run</div>
+              <div><span><kbd>Drag</kbd></span>Turn the camera</div>
+              <div><span><kbd>Scroll</kbd></span>Zoom in and out</div>
+              <div><span><kbd>Esc</kbd></span>Pause / back</div>
+              <div><span><kbd>↑</kbd><kbd>↓</kbd><kbd>Enter</kbd></span>Pick a menu option</div>
+            </div>
+            <button class="item back" data-go="main"><b>←</b>Back</button>
+          </div>
+
+          <div class="view" data-view="credits" hidden>
+            <p class="view-title">Credits</p>
+            <div class="text">
+              <p>Created by <strong>@luisaso43</strong></p>
+              <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
+              <p>Built with Three.js and Vite</p>
+              <p class="fine">A fan project. Not affiliated with Florida International University.</p>
+            </div>
+            <button class="item back" data-go="main"><b>←</b>Back</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="tour-card" id="tour-card">
+        <div class="pager"><i class="on"></i><i></i><i></i></div>
+        <p class="tour-count"><span class="dot"></span><span id="tour-count">Tour 01/01</span></p>
+        <h2 id="tour-name"></h2>
+        <p class="tour-coords" id="tour-coords"></p>
+        <p class="tour-desc" id="tour-desc"></p>
+        <div class="tour-meta"><span id="tour-time"></span><span id="tour-date"></span><span id="tour-alt"></span></div>
+        <div class="tour-progress" id="tour-progress"></div>
+      </aside>
+    </div>
+
+    <div id="topbar" class="hidden">
+      <div id="location">FIU Campus</div>
+      <div id="objective" class="hidden">
+        <div class="obj-head">
+          <span id="obj-title"></span>
+          <span id="obj-timer">0:00</span>
+        </div>
+        <div class="obj-goal"><span id="obj-goal"></span> <span id="obj-dist"></span></div>
+        <div id="obj-where"></div>
+      </div>
+    </div>
+
+    <div id="after" class="hidden">
+      <p id="after-score"></p>
+      <div class="after-buttons">
+        <button id="btn-again" class="primary">Do Another Mission <kbd>Enter</kbd></button>
+        <button id="btn-roam">Just Walk Around <kbd>Esc</kbd></button>
+      </div>
+    </div>
+
+    <div id="toast">
+      <div id="toast-title"></div>
+      <div id="toast-sub"></div>
+    </div>
+
+    <div id="radar" class="hidden">
+      <canvas id="minimap"></canvas>
+      <div id="stamina"><div id="stamina-fill"></div></div>
+    </div>
+
+    <div id="hud" class="hidden">
+      WASD: walk · Shift: run · Drag: camera · Esc: menu
     </div>
 
     <div id="credit">
