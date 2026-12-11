@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#081e3f" />
+    <link rel="icon" href="data:," />
+    <title>FIU Simulator</title>
+  </head>
+  <body>
+    <div id="loading">
+      <h1>FIU <span>SIMULATOR</span></h1>
+      <p class="sub">Modesto A. Maidique Campus · 25.7565° N, 80.3755° W</p>
+      <p id="status">Loading campus…</p>
+    </div>
+
+    <div id="hud">
+      <strong>Controls</strong><br />
+      Drag: rotate · Right-drag: pan · Scroll: zoom<br />
+      WASD / arrows: move · Shift: move faster
+    </div>
+
+    <div id="credit">
+      Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

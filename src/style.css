@@ -1,0 +1,95 @@
+:root {
+  --fiu-blue: #081e3f;
+  --fiu-gold: #b6862c;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: var(--fiu-blue);
+}
+
+canvas {
+  display: block;
+}
+
+#loading {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--fiu-blue);
+  color: #fff;
+  z-index: 10;
+  transition: opacity 0.6s ease;
+}
+
+#loading.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#loading h1 {
+  margin: 0;
+  font-size: clamp(2.5rem, 8vw, 5rem);
+  letter-spacing: 0.08em;
+}
+
+#loading h1 span {
+  color: var(--fiu-gold);
+}
+
+#loading .sub {
+  margin: 0.5rem 0 2rem;
+  opacity: 0.75;
+}
+
+#status {
+  color: var(--fiu-gold);
+  font-weight: 600;
+  max-width: 34rem;
+  text-align: center;
+}
+
+#hud,
+#credit {
+  position: fixed;
+  bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(8, 30, 63, 0.8);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.5;
+  z-index: 5;
+}
+
+#hud {
+  left: 12px;
+  border-left: 3px solid var(--fiu-gold);
+}
+
+#credit {
+  right: 12px;
+  font-size: 11px;
+}
+
+#credit a {
+  color: var(--fiu-gold);
+}
+
+.label {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(8, 30, 63, 0.85);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  border-bottom: 2px solid var(--fiu-gold);
+}
