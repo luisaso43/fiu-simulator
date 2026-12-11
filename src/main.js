@@ -6,9 +6,10 @@ import { CENTER, OVERPASS_URLS, buildQuery } from './config.js';
 import { createPlayer, CHARACTERS } from './player.js';
 import { createMinimap } from './minimap.js';
 import { createMissions } from './missions.js';
-import { centroid, distanceToPolygon, closestPointOnPolygon, pointInPolygon, polygonArea } from './geo.js';
+import { centroid, distanceToPolygon, closestPointOnPolygon, pointInPolygon } from './geo.js';
 import { createCollider } from './collision.js';
 import { createRouter, lengthOf } from './route.js';
+import { createBuildingKit, styleFor } from './buildings.js';
 import './style.css';
 
 const statusEl = document.getElementById('status');
@@ -136,19 +137,6 @@ function buildingHeight(tags) {
   }
 }
 
-function hashString(s) {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-  return Math.abs(h);
-}
-
-// Small repeatable random numbers, so each building always gets the same details
-function seededRandom(seed) {
-  let s = seed % 2147483647 || 1;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
-}
-
-const BUILDING_COLORS = ['#efe6d6', '#e3d6bd', '#d8c9ad', '#f3efe6', '#cdb99a'];
 const ROAD_WIDTHS = {
   motorway: 16, trunk: 16, primary: 14, secondary: 12, tertiary: 10,
   residential: 7, unclassified: 7, service: 6, footway: 3, path: 3,
@@ -157,8 +145,6 @@ const ROAD_WIDTHS = {
 const FOOT_TYPES = new Set(['footway', 'path', 'pedestrian', 'cycleway', 'steps']);
 const NOT_WALKABLE = new Set(['motorway', 'motorway_link', 'construction', 'corridor', 'proposed']);
 const ROOF_ONLY = new Set(['roof', 'canopy', 'carport']); // covered walkways: you can walk under these
-const FLOOR_HEIGHT = 3.6;
-const WINDOW_SPACING = 4;
 
 // Flat strip along a line (roads, sidewalks)
 function ribbon(pts, width, y) {
@@ -188,76 +174,8 @@ function flatGeometry(positions) {
   return g;
 }
 
-// ---------- Building details: windows, roofs, rooftop AC units ----------
-// A tile of facade drawn on a canvas. Its UVs are in meters, so one tile = one window bay per floor.
-function facadeTexture(kind) {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, 128, 128);
-  if (kind === 'garage') {
-    // Open parking levels: a dark opening between concrete slabs, with columns at the ends
-    g.fillStyle = '#34373c';
-    g.fillRect(0, 30, 128, 70);
-    g.fillStyle = '#ffffff';
-    g.fillRect(0, 30, 8, 70);
-    g.fillRect(120, 30, 8, 70);
-    g.fillStyle = '#d5d5d5';
-    g.fillRect(0, 100, 128, 6);
-  } else {
-    g.fillStyle = '#dcd6cc'; // floor slab line
-    g.fillRect(0, 118, 128, 10);
-    const glass = g.createLinearGradient(0, 30, 0, 100);
-    glass.addColorStop(0, '#8fb0cc');
-    glass.addColorStop(1, '#3f5a75');
-    g.fillStyle = glass;
-    g.fillRect(16, 30, 96, 72);
-    g.fillStyle = '#ece8e0'; // window frame and the bar down the middle
-    g.fillRect(62, 30, 4, 72);
-    g.fillRect(16, 98, 96, 5);
-    g.fillStyle = 'rgba(255,255,255,0.25)'; // a bit of sky reflection
-    g.fillRect(20, 34, 36, 10);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  return tex;
-}
-const OFFICE_FACADE = facadeTexture('office');
-const GARAGE_FACADE = facadeTexture('garage');
-
-// Walls around an outline, from y = bottom to y = top. Each wall gets a whole number
-// of window bays and floors, so windows line up with the corners.
-function wallGeometry(pts, bottom, top) {
-  const pos = [];
-  const uv = [];
-  const h = top - bottom;
-  const floors = Math.max(1, Math.round(h / FLOOR_HEIGHT));
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % pts.length];
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
-    const bays = len < WINDOW_SPACING * 0.75 ? len / WINDOW_SPACING : Math.round(len / WINDOW_SPACING);
-    pos.push(a.x, bottom, a.z, b.x, bottom, b.z, b.x, top, b.z, a.x, bottom, a.z, b.x, top, b.z, a.x, top, a.z);
-    uv.push(0, 0, bays, 0, bays, floors, 0, 0, bays, floors, 0, floors);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.computeVertexNormals();
-  return g;
-}
-
-function roofGeometry(pts, y) {
-  const g = new THREE.ShapeGeometry(toShape(pts));
-  g.rotateX(-Math.PI / 2);
-  g.translate(0, y, 0);
-  g.deleteAttribute('uv');
-  return g.toNonIndexed(); // same layout as the walls, so they can be merged together
-}
+// ---------- Building looks (see buildings.js) ----------
+const buildingKit = createBuildingKit(renderer.capabilities.getMaxAnisotropy());
 
 // ---------- Build the campus ----------
 const namedBuildings = []; // { name, pts, center, height, label }: labels, missions, top bar
@@ -267,15 +185,10 @@ const walkLines = []; // paths and roads, for the GPS
 const mapFeatures = { buildings: [], roads: [], paths: [], water: [], fields: [] }; // for the minimap
 
 function buildCampus(data) {
-  const wallGeoms = BUILDING_COLORS.map(() => []);
-  const garageWalls = [];
-  const roofGeoms = [];
-  const garageRoofs = [];
   const waterGeoms = [];
   const fieldGeoms = [];
   const roadPos = [];
   const footPos = [];
-  const rooftopUnits = []; // { x, z, y, sx, sy, sz, rot }
   let buildingCount = 0;
 
   for (const el of data.elements) {
@@ -285,40 +198,19 @@ function buildCampus(data) {
 
     try {
       if (tags.building && pts.length >= 3) {
-        const height = buildingHeight(tags);
-        const garage = ['parking', 'garage'].includes(tags.building) || tags.amenity === 'parking';
+        const style = styleFor(tags, el.id);
+        const height = buildingKit.heightFor(style, tags, buildingHeight(tags));
         buildingCount++;
         mapFeatures.buildings.push(pts);
 
         if (ROOF_ONLY.has(tags.building)) {
-          // A roof up on posts: a thin slab you can walk under
-          const edge = wallGeometry(pts, 4.0, 4.4);
-          edge.deleteAttribute('uv'); // plain edge, no windows (and it must match the roofs to merge)
-          roofGeoms.push(roofGeometry(pts, 4.4), roofGeometry(pts, 4.0), edge);
+          buildingKit.addCanopyRoof(pts); // a roof on posts: you can walk under it
           continue;
         }
 
         solidBuildings.push({ pts, height, name: tags.name ?? null });
-        (garage ? garageWalls : wallGeoms[hashString(String(el.id)) % BUILDING_COLORS.length]).push(
-          wallGeometry(pts, 0, height)
-        );
-        (garage ? garageRoofs : roofGeoms).push(roofGeometry(pts, height));
-
-        // A few air conditioning units on bigger roofs
-        const area = polygonArea(pts);
-        if (!garage && area > 250) {
-          const rand = seededRandom(el.id);
-          const want = Math.min(4, 1 + Math.floor(area / 700));
-          const xs = pts.map((p) => p.x);
-          const zs = pts.map((p) => p.z);
-          const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-          for (let tries = 0, placed = 0; tries < 20 && placed < want; tries++) {
-            const x = x0 + rand() * (x1 - x0);
-            const z = z0 + rand() * (z1 - z0);
-            if (!pointInPolygon(x, z, pts) || closestPointOnPolygon(x, z, pts).d < 3) continue;
-            rooftopUnits.push({ x, z, y: height, sx: 2 + rand() * 2.5, sy: 1.2 + rand() * 1, sz: 1.8 + rand() * 1.5, rot: rand() * Math.PI });
-            placed++;
-          }
+        for (const extra of buildingKit.addBuilding(el.id, style, pts, height, tags.name ?? null)) {
+          solidBuildings.push({ pts: extra, height, name: null }); // e.g. a glass atrium
         }
 
         if (tags.name) {
@@ -370,33 +262,15 @@ function buildCampus(data) {
     scene.add(mesh);
   };
   const plain = (color) => new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
-  const facade = (color, map) => new THREE.MeshLambertMaterial({ color, map, side: THREE.DoubleSide });
 
-  wallGeoms.forEach((geoms, i) => addMerged(geoms, facade(BUILDING_COLORS[i], OFFICE_FACADE), { shadow: true }));
-  addMerged(garageWalls, facade('#b9bbbe', GARAGE_FACADE), { shadow: true });
-  addMerged(roofGeoms, plain('#c9c3b8'), { shadow: true });
-  addMerged(garageRoofs, plain('#8e9094'), { shadow: true });
+  // Landmarks are built last (they need to know where the lakes are)
+  for (const extra of buildingKit.finish(scene, { water: mapFeatures.water })) {
+    solidBuildings.push({ pts: extra, height: 10, name: null });
+  }
   addMerged(fieldGeoms, plain('#5f9e45'));
   addMerged(waterGeoms, plain('#3f8fd2'));
   if (roadPos.length) addMerged([flatGeometry(roadPos)], plain('#43464d'));
   if (footPos.length) addMerged([flatGeometry(footPos)], plain('#ddd5c4'));
-
-  if (rooftopUnits.length) {
-    const units = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshLambertMaterial({ color: '#b4b7bb' }),
-      rooftopUnits.length
-    );
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    rooftopUnits.forEach((u, i) => {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), u.rot);
-      m.compose(new THREE.Vector3(u.x, u.y + u.sy / 2, u.z), q, new THREE.Vector3(u.sx, u.sy, u.sz));
-      units.setMatrixAt(i, m);
-    });
-    units.castShadow = true;
-    scene.add(units);
-  }
 
   // Shops and spots (points on the map), and which building each one is inside
   for (const el of data.elements) {
