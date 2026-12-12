@@ -1,6 +1,8 @@
 // Player characters, built from simple shapes in meters, feet at y = 0, facing +z.
 // Every character shares the same skeleton (legs and arms that swing from hip and
 // shoulder) so they all walk the same way. Pick one with createPlayer(id).
+// The character can also ride a vehicle (see vehicles.js): mount() sits them on it and
+// switches the arms and legs to a riding pose.
 
 import * as THREE from 'three';
 
@@ -175,20 +177,58 @@ export const CHARACTERS = [
 
 export function createPlayer(id = 'pitbull') {
   const character = CHARACTERS.find((c) => c.id === id) ?? CHARACTERS[0];
-  const root = new THREE.Group();
+  const root = new THREE.Group(); // moves and turns around the map
   root.name = character.name;
+  const figure = new THREE.Group(); // the character, lifted onto a seat when riding
+  root.add(figure);
   const body = new THREE.Group();
-  const look = character.build(body, root);
-  root.add(body);
+  const look = character.build(body, figure);
+  figure.add(body);
 
   const legs = [makeLeg(-1, look.legs), makeLeg(1, look.legs)];
   const arms = [makeArm(-1, look.arms), makeArm(1, look.arms)];
-  root.add(...legs, ...arms);
+  figure.add(...legs, ...arms);
 
-  // Walk cycle: legs and arms swing in opposite directions
+  let vehicle = null;
+  function mount(v) {
+    if (vehicle) root.remove(vehicle.object);
+    vehicle = v;
+    for (const limb of [...legs, ...arms]) limb.rotation.set(0, 0, 0);
+    body.position.y = 0;
+    if (v) {
+      root.add(v.object);
+      figure.position.set(0, v.seat.y - 0.95, v.seat.z); // hips on the seat
+    } else figure.position.set(0, 0, 0);
+  }
+
   let phase = 0;
   let swing = 0;
   function animate(dt, speed) {
+    if (vehicle) {
+      const bob = vehicle.animate(dt, speed) ?? 0;
+      figure.position.y = vehicle.seat.y - 0.95 + bob;
+      phase += dt * speed * 1.5;
+      const [l, r] = legs;
+      if (vehicle.pose === 'straddle') {
+        // Astride the panther: legs out over its sides, hands forward on its shoulders
+        l.rotation.set(-0.35, 0, -0.75);
+        r.rotation.set(-0.35, 0, 0.75);
+        for (const a of arms) a.rotation.set(-0.95, 0, 0);
+      } else if (vehicle.pose === 'pedal') {
+        // On the bike: pedaling, hands on the handlebars
+        const p = speed > 0.1 ? Math.sin(phase) * 0.45 : 0.3;
+        l.rotation.set(-0.62 + p, 0, 0);
+        r.rotation.set(-0.62 - p, 0, 0);
+        for (const a of arms) a.rotation.set(-0.88, 0, 0);
+      } else {
+        // Standing on the scooter: one foot ahead of the other, hands on the bar
+        l.rotation.set(-0.12, 0, 0);
+        r.rotation.set(0.2, 0, 0);
+        for (const a of arms) a.rotation.set(-0.72, 0, 0);
+      }
+      return;
+    }
+    // Walk cycle: legs and arms swing in opposite directions
     const moving = speed > 0.1;
     swing += ((moving ? 1 : 0) - swing) * Math.min(1, dt * 10);
     if (moving) phase += dt * (4 + speed * 0.9);
@@ -200,5 +240,5 @@ export function createPlayer(id = 'pitbull') {
     body.position.y = Math.abs(Math.cos(phase)) * 0.04 * swing; // slight bounce
   }
 
-  return { id: character.id, object: root, animate };
+  return { id: character.id, object: root, animate, mount, get vehicle() { return vehicle; } };
 }

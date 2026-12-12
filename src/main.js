@@ -10,6 +10,11 @@ import { centroid, distanceToPolygon, closestPointOnPolygon, pointInPolygon } fr
 import { createCollider } from './collision.js';
 import { createRouter, lengthOf } from './route.js';
 import { createBuildingKit, styleFor } from './buildings.js';
+import { buildSports } from './sports.js';
+import { createFenceKit } from './fences.js';
+import { buildDetails } from './details.js';
+import { VEHICLES, createVehicle } from './vehicles.js';
+import { createSky } from './sky.js';
 import './style.css';
 
 const statusEl = document.getElementById('status');
@@ -41,8 +46,8 @@ labelRenderer.domElement.style.pointerEvents = 'none';
 document.body.appendChild(labelRenderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#8fc8ee');
-scene.fog = new THREE.Fog('#8fc8ee', 900, 2600);
+scene.background = new THREE.Color('#a9d6f2');
+scene.fog = new THREE.Fog('#a9d6f2', 900, 2600); // same color as the sky at the horizon
 
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 1, 6000);
 camera.position.set(250, 420, 650);
@@ -63,6 +68,9 @@ sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -900, right: 900, top: 900, bottom: -900, near: 10, far: 2500 });
 sun.shadow.bias = -0.0005;
 scene.add(sun);
+
+// Sky: gradient, the sun where the light comes from, clouds and birds (see sky.js)
+const sky = createSky(scene, sun.position);
 
 // Ground
 const ground = new THREE.Mesh(
@@ -182,19 +190,29 @@ const namedBuildings = []; // { name, pts, center, height, label }: labels, miss
 const solidBuildings = []; // { pts, height, name }: buildings you can't walk through
 const places = []; // shops and spots: { name, x, z, building }
 const walkLines = []; // paths and roads, for the GPS
-const mapFeatures = { buildings: [], roads: [], paths: [], water: [], fields: [] }; // for the minimap
+const mapFeatures = { buildings: [], roads: [], paths: [], water: [], fields: [], parking: [] }; // for the minimap
+const spots = {}; // special places the landmarks report back (e.g. where to start)
+const FENCE_KINDS = { fence: 'chain', wall: 'wall', hedge: 'hedge', guard_rail: 'guard_rail' };
 
 function buildCampus(data) {
   const waterGeoms = [];
-  const fieldGeoms = [];
+  const sportsAreas = [];
   const roadPos = [];
   const footPos = [];
   let buildingCount = 0;
+  const fences = createFenceKit();
+  const detail = {
+    trees: [], treeRows: [], lamps: [], benches: [], busStops: [], shelters: [], fountains: [], fountainAreas: [],
+    flagpoles: [], crossings: [], signals: [], picnic: [], bikeRacks: [], parking: [], grass: [], flowerbeds: [], bridges: [],
+  };
 
   for (const el of data.elements) {
     if (el.type !== 'way' || !el.geometry || !el.tags) continue;
     const tags = el.tags;
     const pts = wayPoints(el);
+    const g0 = el.geometry[0];
+    const g1 = el.geometry[el.geometry.length - 1];
+    const closed = el.geometry.length > 2 && g0.lat === g1.lat && g0.lon === g1.lon;
 
     try {
       if (tags.building && pts.length >= 3) {
@@ -203,7 +221,8 @@ function buildCampus(data) {
         buildingCount++;
         mapFeatures.buildings.push(pts);
 
-        if (ROOF_ONLY.has(tags.building)) {
+        if (ROOF_ONLY.has(tags.building) || tags.amenity === 'shelter') {
+          if (tags.amenity === 'shelter') detail.shelters.push(centroid(pts));
           buildingKit.addCanopyRoof(pts); // a roof on posts: you can walk under it
           continue;
         }
@@ -231,7 +250,7 @@ function buildCampus(data) {
           mapFeatures.paths.push({ pts, width: w });
         } else if (!['corridor', 'proposed'].includes(tags.highway)) {
           roadPos.push(...ribbon(pts, w, 0.08));
-          mapFeatures.roads.push({ pts, width: w });
+          mapFeatures.roads.push({ pts, width: w, tags });
         }
         if (!NOT_WALKABLE.has(tags.highway) && !tags.indoor && !tags.tunnel) walkLines.push(pts);
       } else if (tags.natural === 'water' && pts.length >= 3) {
@@ -242,10 +261,25 @@ function buildCampus(data) {
         waterGeoms.push(g);
       } else if (tags.leisure && pts.length >= 3) {
         mapFeatures.fields.push(pts);
-        const g = new THREE.ShapeGeometry(toShape(pts));
-        g.rotateX(-Math.PI / 2);
-        g.translate(0, 0.03, 0);
-        fieldGeoms.push(g);
+        sportsAreas.push({ tags, pts }); // fields, courts, stadiums, parks (see sports.js)
+      } else if (tags.natural === 'wood' && pts.length >= 3) {
+        sportsAreas.push({ tags, pts }); // woods get trees (see sports.js)
+      } else if (tags.barrier && FENCE_KINDS[tags.barrier] && pts.length >= 2) {
+        const kind = tags.barrier === 'fence' && tags.fence_type === 'railing' ? 'railing' : FENCE_KINDS[tags.barrier];
+        fences.add(pts, { closed, kind, solid: kind !== 'guard_rail' });
+      } else if (tags.amenity === 'parking' && pts.length >= 3) {
+        detail.parking.push({ pts, tags, id: el.id });
+        mapFeatures.parking.push(pts);
+      } else if (tags.amenity === 'fountain' && pts.length >= 3) {
+        detail.fountainAreas.push(pts);
+      } else if (tags.landuse === 'flowerbed' && pts.length >= 3) {
+        detail.flowerbeds.push(pts);
+      } else if ((tags.landuse === 'grass' || tags.landuse === 'recreation_ground') && pts.length >= 3) {
+        detail.grass.push(pts);
+      } else if (tags.natural === 'tree_row' && pts.length >= 2) {
+        detail.treeRows.push(pts);
+      } else if (tags.man_made === 'bridge' && pts.length >= 3) {
+        detail.bridges.push(pts);
       }
     } catch {
       /* skip shapes OpenStreetMap drew oddly */
@@ -264,10 +298,45 @@ function buildCampus(data) {
   const plain = (color) => new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
 
   // Landmarks are built last (they need to know where the lakes are)
-  for (const extra of buildingKit.finish(scene, { water: mapFeatures.water })) {
+  for (const extra of buildingKit.finish(scene, { water: mapFeatures.water, paths: walkLines, spots })) {
     solidBuildings.push({ pts: extra, height: 10, name: null });
   }
-  addMerged(fieldGeoms, plain('#5f9e45'));
+  const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+  for (const extra of buildSports(sportsAreas, scene, { maxAnisotropy, fences })) {
+    solidBuildings.push({ pts: extra, height: 10, name: null }); // grandstands
+  }
+
+  // Street-level detail from the map's points: trees, lamps, benches, bus stops...
+  for (const el of data.elements) {
+    if (el.type !== 'node' || !el.tags) continue;
+    const t = el.tags;
+    const p = { ...project(el.lat, el.lon), id: el.id, tags: t };
+    if (t.natural === 'tree') detail.trees.push(p);
+    else if (t.highway === 'street_lamp') detail.lamps.push(p);
+    else if (t.highway === 'bus_stop') detail.busStops.push(p);
+    else if (t.highway === 'crossing') detail.crossings.push(p);
+    else if (t.highway === 'traffic_signals') detail.signals.push(p);
+    else if (t.amenity === 'bench') detail.benches.push(p);
+    else if (t.amenity === 'fountain') detail.fountains.push(p);
+    else if (t.amenity === 'bicycle_parking') detail.bikeRacks.push(p);
+    else if (t.amenity === 'shelter') detail.shelters.push(p);
+    else if (t.man_made === 'flagpole') detail.flagpoles.push(p);
+    else if (t.leisure === 'picnic_table') detail.picnic.push(p);
+  }
+  const buildingsSoFar = createCollider(solidBuildings.map((b) => b.pts));
+  const detailSolids = buildDetails(detail, scene, {
+    roads: mapFeatures.roads,
+    paths: mapFeatures.paths,
+    isInside: buildingsSoFar.isInside,
+    water: mapFeatures.water,
+    pitches: sportsAreas.filter((a) => a.tags.leisure === 'pitch').map((a) => a.pts),
+    fences,
+    extraTrees: spots.trees,
+    extraLamps: spots.lamps,
+    maxAnisotropy,
+  });
+  for (const extra of detailSolids) solidBuildings.push({ pts: extra, height: 2, name: null });
+  for (const extra of fences.finish(scene, { walkLines, maxAnisotropy })) solidBuildings.push({ pts: extra, height: 2, name: null });
   addMerged(waterGeoms, plain('#3f8fd2'));
   if (roadPos.length) addMerged([flatGeometry(roadPos)], plain('#43464d'));
   if (footPos.length) addMerged([flatGeometry(footPos)], plain('#ddd5c4'));
@@ -318,7 +387,7 @@ const staminaEl = $('stamina');
 const staminaFill = $('stamina-fill');
 const playBtn = $('btn-play');
 const missionBtn = $('btn-class');
-const gameUi = [$('hud'), $('topbar'), $('radar')]; // shown only while playing
+const gameUi = [$('hud'), $('topbar'), $('radar'), $('hotbar')]; // shown only while playing
 
 let missions = null;
 let minimap = null;
@@ -410,6 +479,7 @@ for (const c of CHARACTERS) {
 
 function setCharacter(id) {
   const next = createPlayer(id);
+  if (player.vehicle) next.mount(createVehicle(player.vehicle.id));
   next.object.position.copy(player.object.position);
   next.object.rotation.copy(player.object.rotation);
   scene.remove(player.object);
@@ -421,6 +491,7 @@ function setCharacter(id) {
     /* private mode: the choice just won't be remembered */
   }
   showCharacterChoice();
+  showRide();
   if (menuView === 'customize') showPreview();
 }
 
@@ -642,7 +713,9 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     moveMenuFocus(e.key === 'ArrowDown' ? 1 : -1);
   } else if (mode === 'playing') {
-    keys.add(e.key.toLowerCase());
+    const ride = VEHICLES.find((v) => v.key === e.key);
+    if (ride && !e.repeat) toggleRide(ride.id);
+    else keys.add(e.key.toLowerCase());
   }
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -667,6 +740,9 @@ const RECOVER_SECONDS = 5; // empty to full while not running
 let stamina = 1;
 let winded = false;
 
+const velocity = new THREE.Vector3();
+const step = new THREE.Vector3();
+
 function movePlayer(dt) {
   // WASD is relative to where the camera is looking
   camera.getWorldDirection(forward);
@@ -680,8 +756,10 @@ function movePlayer(dt) {
   if (keys.has('d') || keys.has('arrowright')) move.add(right);
   if (keys.has('a') || keys.has('arrowleft')) move.sub(right);
 
+  const ride = player.vehicle;
   const moving = move.lengthSq() > 0;
-  const running = moving && keys.has('shift') && !winded;
+  const canSprint = !ride || ride.sprint > ride.speed; // the e-scooter has one speed
+  const running = moving && keys.has('shift') && !winded && canSprint;
   if (running) {
     stamina -= dt / RUN_SECONDS;
     if (stamina <= 0) {
@@ -695,23 +773,75 @@ function movePlayer(dt) {
   staminaFill.style.width = `${stamina * 100}%`;
   staminaEl.classList.toggle('winded', winded);
 
+  // Target velocity; on foot you change speed at once, rides speed up and slow down
+  const top = ride ? (running ? ride.sprint : ride.speed) : running ? RUN_SPEED : WALK_SPEED;
+  if (moving) move.normalize().multiplyScalar(top);
+  if (ride) velocity.lerp(move, 1 - Math.exp(-ride.accel * dt));
+  else velocity.copy(move);
+  if (velocity.lengthSq() < 0.01 && !moving) velocity.set(0, 0, 0);
+
   let speed = 0;
-  if (moving) {
-    speed = running ? RUN_SPEED : WALK_SPEED;
-    move.normalize().multiplyScalar(speed * dt);
+  if (velocity.lengthSq() > 0) {
+    const radius = ride ? ride.radius : PLAYER_RADIUS;
     const p = player.object.position;
     before.copy(p);
-    p.add(move);
-    collider.resolve(p, PLAYER_RADIUS); // slide along walls instead of walking through them
+    // Move in small steps so nothing fast can pass through a thin fence
+    step.copy(velocity).multiplyScalar(dt);
+    const n = Math.max(1, Math.ceil(step.length() / 0.25));
+    step.divideScalar(n);
+    for (let i = 0; i < n; i++) {
+      p.add(step);
+      collider.resolve(p, radius); // slide along walls instead of going through them
+    }
     // The camera moves along with him, so it keeps the same angle and distance
     move.subVectors(p, before);
     camera.position.add(move);
     controls.target.add(move);
+    speed = move.length() / dt;
+    if (ride) velocity.copy(move).divideScalar(dt); // bumping into something slows you down
     const facing = Math.atan2(move.x, move.z);
-    if (move.lengthSq() > 1e-6) player.object.rotation.y = turnToward(player.object.rotation.y, facing, dt * 12);
+    if (move.lengthSq() > 1e-6) player.object.rotation.y = turnToward(player.object.rotation.y, facing, dt * (ride ? ride.turn : 12));
   }
   player.animate(dt, speed);
 }
+
+// ---------- Rides (1, 2, 3) and the bar that shows them ----------
+const hotbar = $('hotbar');
+for (const v of VEHICLES) {
+  const b = document.createElement('button');
+  b.className = 'slot';
+  b.dataset.id = v.id;
+  b.title = v.blurb;
+  b.innerHTML = '<kbd></kbd><span class="icon"></span><span class="name"></span><span class="speed"></span>';
+  b.querySelector('kbd').textContent = v.key;
+  b.querySelector('.icon').textContent = v.icon;
+  b.querySelector('.name').textContent = v.name;
+  b.querySelector('.speed').textContent = `${Math.round(v.sprint * 2.237)} mph`;
+  b.addEventListener('click', () => {
+    toggleRide(v.id);
+    b.blur();
+  });
+  hotbar.append(b);
+}
+const walkSlot = document.createElement('div');
+walkSlot.className = 'slot-hint';
+hotbar.append(walkSlot);
+
+function showRide() {
+  const id = player.vehicle?.id ?? null;
+  for (const b of hotbar.querySelectorAll('.slot')) b.classList.toggle('active', b.dataset.id === id);
+  walkSlot.textContent = id ? `Press ${player.vehicle.key} again to hop off` : 'On foot';
+}
+
+function toggleRide(id) {
+  if (mode !== 'playing') return;
+  const next = player.vehicle?.id === id ? null : createVehicle(id);
+  player.mount(next);
+  velocity.set(0, 0, 0);
+  if (next) collider.resolve(player.object.position, next.radius); // room for it
+  showRide();
+}
+showRide();
 
 // ---------- Building names and the location at the top ----------
 const LABEL_RANGE = 35; // a building's name shows when you're this close (meters)
@@ -794,6 +924,7 @@ function animate() {
   if (mode === 'flying') updateFly(dt);
   controls.update();
 
+  sky.update(dt, camera, mode === 'menu' ? controls.target : player.object.position);
   updateLabels();
   updateBeam(timer.getElapsed());
   if (mode !== 'menu') {
@@ -823,11 +954,14 @@ try {
     `FIU Simulator: ${count} buildings, ${namedBuildings.length} named, ${places.length} places, ${router.nodes.length} path points`
   );
 
-  // Start on the walkable spot closest to the middle of campus, facing away from the camera
-  const spawn = router.nodes[router.nearest(0, 0)] ?? { x: 0, z: 0 };
+  // Start in front of the Green Library, looking up at its entrance, with the camera
+  // behind him toward the lake. (No library in the map: the middle of campus.)
+  const front = spots.libraryFront;
+  const spawn = front ?? router.nodes[router.nearest(0, 0)] ?? { x: 0, z: 0 };
   player.object.position.set(spawn.x, 0.13, spawn.z); // just above the sidewalk surface
   collider.resolve(player.object.position, PLAYER_RADIUS);
-  player.object.rotation.y = Math.PI;
+  player.object.rotation.y = front ? front.facing : Math.PI;
+  if (front) playOffset.set(front.out.x * 9, 2.6, front.out.z * 9);
 
   missions = createMissions(namedBuildings, places);
   setupTour();

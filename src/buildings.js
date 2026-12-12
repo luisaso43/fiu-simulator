@@ -202,6 +202,14 @@ export function drawFacade(kind) {
       g.fillRect(22, 80, 84, 3);
       break;
     }
+    case 'gl-gray': // library tower sides: smooth stone, a band at each floor, one small window
+      g.fillStyle = 'rgba(0,0,0,0.16)';
+      g.fillRect(0, 0, 128, 3);
+      g.fillStyle = 'rgba(0,0,0,0.05)';
+      g.fillRect(0, 64, 128, 2);
+      g.fillStyle = glass(40, 84, '#9fb6dc', '#6d84b8');
+      g.fillRect(50, 40, 28, 40);
+      break;
     case 'gl-tower': // library tower: white tile, small square windows, a khaki panel
       g.fillStyle = 'rgba(0,0,0,0.07)';
       for (let i = 0; i <= 128; i += 32) {

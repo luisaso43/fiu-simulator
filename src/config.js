@@ -29,6 +29,16 @@ export function buildQuery() {
   node["name"]["amenity"~"cafe|restaurant|fast_food|food_court|ice_cream"](${b});
   node["name"]["shop"](${b});
   node["name"]["tourism"~"artwork|gallery"](${b});
+  node["natural"="tree"](${b});
+  way["natural"~"tree_row|wood"](${b});
+  way["amenity"~"parking|fountain|shelter"](${b});
+  way["landuse"~"grass|flowerbed|recreation_ground"](${b});
+  way["barrier"~"fence|wall|hedge|guard_rail"](${b});
+  way["man_made"="bridge"](${b});
+  node["highway"~"street_lamp|bus_stop|crossing|traffic_signals"](${b});
+  node["amenity"~"bench|fountain|bicycle_parking|shelter"](${b});
+  node["man_made"="flagpole"](${b});
+  node["leisure"="picnic_table"](${b});
 );
 out geom tags;`;
 }

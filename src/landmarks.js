@@ -1,8 +1,10 @@
 // Landmark buildings, modeled from photos of the real ones:
 // - Graham Center: peach stucco panels, coral-stone entrance with the blue WELCOME
 //   banner and an arched doorway, clock tower with a red tile roof, round glass rotunda
-// - Green Library: white base with an arcade and arched windows, stepped central tower
-//   with three tall arched windows and blue "FIU" letters, facing the lake
+// - Green Library: white base with an arcade and arched windows; over the entrance (where
+//   the map's footpath meets the building, facing the lake) a stepped gray tower with a
+//   white center bay, a grid of windows and "FIU" on top, and an arched tunnel entrance
+//   between two ramps, with palms and lamps along the walkway
 // - College of Business: beige precast walls with tall slit windows over a glass ground
 //   floor, and the gold "FIU Business" sign wall on its steps
 // - Ocean Bank Convocation Center: white box, two-story glass front with white columns,
@@ -149,7 +151,7 @@ function scaleUv(g, sx, sy) {
 }
 
 // ---------- The builder ----------
-export function buildLandmarks(jobs, kit, { water = [] } = {}) {
+export function buildLandmarks(jobs, kit, { water = [], paths = [], spots = {} } = {}) {
   const solids = [];
   const meshes = [];
   const materials = new Map();
@@ -274,6 +276,47 @@ export function buildLandmarks(jobs, kit, { water = [] } = {}) {
   }
 
   // ---------- Green Library ----------
+  // A box whose top slopes from h0 (at b0) to h1 (at b1): the ramps by the entrance
+  function wedge(f, a, b0, b1, w, h0, h1, material) {
+    const g = new THREE.BoxGeometry(w, 1, b1 - b0);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const t = (p.getZ(i) + (b1 - b0) / 2) / (b1 - b0); // 0 at b0, 1 at b1
+      p.setY(i, p.getY(i) > 0 ? h0 + (h1 - h0) * t : 0);
+    }
+    g.computeVertexNormals();
+    g.rotateY(f.angle);
+    const c = at(f, a, (b0 + b1) / 2);
+    g.translate(c.x, 0, c.z);
+    solids.push(rect(f, a, (b0 + b1) / 2, w, b1 - b0));
+    return addMesh(g, material);
+  }
+
+  // Where a footpath from the map ends at the building's front: the main door
+  function doorOn(f, pts) {
+    const uc = (f.umin + f.umax) / 2;
+    let best = null;
+    for (const line of paths) {
+      for (const q of [line[0], line[line.length - 1]]) {
+        let d = Infinity;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % pts.length];
+          const dx = b.x - a.x;
+          const dz = b.z - a.z;
+          const t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+          d = Math.min(d, Math.hypot(a.x + t * dx - q.x, a.z + t * dz - q.z));
+        }
+        if (d > 1.5) continue;
+        const ua = (q.x - f.o.x) * f.u.x + (q.z - f.o.z) * f.u.z;
+        const nb = (q.x - f.o.x) * f.n.x + (q.z - f.o.z) * f.n.z;
+        if (nb < -15 || nb > 1) continue; // not on the front
+        if (!best || Math.abs(ua - uc) < Math.abs(best.a - uc)) best = { a: ua, b: nb };
+      }
+    }
+    return best ?? { a: uc, b: 0 };
+  }
+
   function library({ pts, height }) {
     const WHITE = '#f1eee6';
     // Base: arcade on the ground floor, arched windows above
@@ -282,28 +325,93 @@ export function buildLandmarks(jobs, kit, { water = [] } = {}) {
     const walls = frontWall(pts, true);
     if (!walls[0]) return;
     const f = frameFor(pts, walls[0]);
-    const uLen = f.umax - f.umin;
-    const depth = -f.nmin;
-    const uc = (f.umin + f.umax) / 2;
+    const door = doorOn(f, pts);
+    const da = door.a;
+    const db = Math.min(0, door.b); // the entrance sits back in a recess when the outline has one
 
-    // Stepped tower in the middle: a tall center with lower blocks on each side
-    const tw = Math.max(24, Math.min(uLen * 0.42, 70));
-    const td = Math.max(16, Math.min(depth * 0.55, 45));
-    const tb = -Math.max(td / 2 + 3, depth * 0.45);
-    const mainW = tw * 0.6;
-    block(rect(f, uc, tb, mainW, td), height, 40, 'gl-tower', WHITE);
-    for (const s of [-1, 1]) block(rect(f, uc + s * (mainW / 2 + tw * 0.1), tb, tw * 0.2, td * 0.85), height, 33, 'gl-tower', WHITE);
+    // Stepped tower right behind the entrance: lower dark wings, gray side towers,
+    // the main gray tower, and the tall white center bay
+    const front = db - 0.5;
+    const td = 26;
+    const tc = front - td / 2;
+    const GRAY = '#c6c8cb';
+    for (const s of [-1, 1]) {
+      block(rect(f, da + s * 27, tc + 3, 10, td - 6), height, 26, 'gl-gray', '#a5a8ac');
+      block(rect(f, da + s * 18.5, tc + 1, 7, td - 2), height, 35, 'gl-gray', '#b9bcbf', { roof: '#9a9da1' });
+    }
+    block(rect(f, da, tc, 30, td), height, 39, 'gl-gray', GRAY);
+    block(rect(f, da, front - 3, 12, 8), height, 44, 'gl-tower', '#eef0f2', { parapet: '#e2e4e6' });
 
-    // On the tower's front: three tall arched windows and the FIU letters
-    const front = tb + td / 2 + 0.06;
-    const archMat = decalMat('gl-archwin', archTexture({ frame: '#f4f2ec', glassTop: '#8fd3d6', glassBottom: '#2f6670' }), { transparent: true });
-    for (const k of [-1, 0, 1]) decal(f, uc + k * mainW * 0.3, front, 27, 5, 8.5, archMat);
-    decal(f, uc, front, 36, 9, 3.4, decalMat('gl-fiu', textTexture('FIU', { color: '#1b3a8c', font: 'Georgia, serif' }), { transparent: true }));
+    // The center bay's window grid and the FIU letters
+    const grid = mat('gl-grid', () =>
+      new THREE.MeshPhongMaterial({
+        map: canvasTexture(256, 512, (g, w, h) => {
+          g.fillStyle = '#eef0f2';
+          g.fillRect(0, 0, w, h);
+          const rows = [[0.04, 0.12], [0.2, 0.42], [0.5, 0.62], [0.68, 0.8], [0.86, 0.97]];
+          for (const [y0, y1] of rows) {
+            for (let c = 0; c < 4; c++) {
+              const grad = g.createLinearGradient(0, y0 * h, 0, y1 * h);
+              grad.addColorStop(0, '#a9b6d6');
+              grad.addColorStop(1, '#7f8fbf');
+              g.fillStyle = grad;
+              g.fillRect(18 + c * 58, y0 * h, 48, (y1 - y0) * h);
+            }
+          }
+        }),
+        shininess: 40,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      })
+    );
+    const bayFront = front + 1 + 0.06;
+    decal(f, da, bayFront, height + 6, 10.5, 39 - height - 8, grid);
+    decal(f, da, bayFront, 39.6, 9.5, 3.4, decalMat('gl-fiu', textTexture('FIU', { color: '#0b1f4d', font: 'Georgia, serif' }), { transparent: true }));
+    decal(f, da, bayFront - 0.01, 39.45, 9.9, 3.7, decalMat('gl-fiu-gold', textTexture('FIU', { color: '#c9972f', font: 'Georgia, serif', pad: 0.06 }), { transparent: true }));
     // Antenna on the roof
-    column(at(f, uc + mainW * 0.25, tb), 40.9, 12, 0.15, lambert('#c9c9c9'));
+    column(at(f, da + 9, tc), 39.9, 10, 0.15, lambert('#c9c9c9'));
 
-    // Tall arched main entrance in the base
-    decal(f, uc, 0.07, 0, 11, height - 0.5, decalMat('gl-entry', archTexture({ frame: '#f4f2ec', glassTop: '#7fbcc4', glassBottom: '#22414a' }), { transparent: true }));
+    // The arched tunnel entrance: a gray block in the recess, poking out past the wall
+    const ph = Math.min(height - 1, 11);
+    const portal = box(f, da, (db + 2) / 2, 0, 13, ph, 2 - db, lambert('#c3c5c8'));
+    portal.castShadow = true;
+    solids.push(rect(f, da, (db + 2) / 2, 13, 2 - db));
+    decal(f, da, 2.06, 0, 7.5, ph - 1.2, decalMat('gl-tunnel', archTexture({ frame: '#b3b6ba', glassTop: '#6a6e74', glassBottom: '#33363a', grid: false }), { transparent: true }));
+    box(f, da, 2.2, ph - 0.6, 13.6, 0.6, 0.6, lambert('#d3d5d8')); // cap on top
+
+    // Ramps on both sides of the walkway, sloping down toward the lake
+    for (const s of [-1, 1]) wedge(f, da + s * 5.2, 2, 12, 3, 3.4, 0.25, lambert('#b9bcc0'));
+
+    // The walkway, a planter at its end, and palms and lamps along it
+    const walk = new THREE.PlaneGeometry(7.4, 15);
+    walk.rotateX(-Math.PI / 2);
+    walk.rotateY(f.angle);
+    const wc = at(f, da, 2 + 7.5);
+    walk.translate(wc.x, 0.13, wc.z);
+    addMesh(walk, lambert('#dcd6ca'), false);
+    box(f, da, 15, 0, 3.6, 0.5, 2.2, lambert('#bfb8ab'));
+    solids.push(rect(f, da, 15, 3.6, 2.2));
+    const bush = mat('gl-bush', () => new THREE.MeshLambertMaterial({ color: '#5f8f3a', flatShading: true }));
+    for (const [x, z, r] of [[-1, -0.3, 0.75], [0.1, 0.25, 0.85], [1.05, -0.2, 0.7], [-0.2, -0.6, 0.6]]) {
+      const g = new THREE.IcosahedronGeometry(r, 1);
+      const p = at(f, da + x, 15 + z);
+      g.scale(1, 0.75, 1);
+      g.translate(p.x, 0.5 + r * 0.55, p.z);
+      addMesh(g, bush);
+    }
+    spots.trees ??= [];
+    spots.lamps ??= [];
+    for (const s of [-1, 1]) {
+      for (const [a, b, h] of [[7.5, 4, 9], [7, 10.5, 11], [11, 7, 8], [10.5, 14, 12]]) {
+        const p = at(f, da + s * a, b);
+        spots.trees.push({ x: p.x, z: p.z, palm: true, h });
+      }
+      for (const b of [6, 14]) spots.lamps.push(at(f, da + s * 4.6, b));
+    }
+
+    // Where the player starts: on the walkway, looking up at the entrance
+    const start = at(f, da, 8.5);
+    spots.libraryFront = { x: start.x, z: start.z, facing: Math.atan2(-f.n.x, -f.n.z), out: { x: f.n.x, z: f.n.z } };
   }
 
   // ---------- College of Business ----------

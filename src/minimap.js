@@ -6,6 +6,7 @@ const COLORS = {
   field: '#3c5634',
   water: '#3b6c9c',
   path: '#6d726c',
+  parking: '#4b4f55',
   road: '#a7adb3',
   building: '#5b5f66',
   buildingEdge: '#44474d',
@@ -73,6 +74,7 @@ export function createMinimap(canvas, features) {
 
   fillPolys(features.fields, COLORS.field);
   fillPolys(features.water, COLORS.water);
+  fillPolys(features.parking ?? [], COLORS.parking);
   strokeLines(features.paths, COLORS.path);
   strokeLines(features.roads, COLORS.road, 2);
   fillPolys(features.buildings, COLORS.building);
